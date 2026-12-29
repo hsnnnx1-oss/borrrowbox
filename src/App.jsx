@@ -8,8 +8,6 @@ import {
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from './services/api.js';
 
-const TOKEN_KEY = 'borrowbox_access_token';
-const readStoredToken = () => localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
 const categories = ['All categories', 'Home & living', 'Electronics', 'Tools & DIY', 'Outdoor', 'Fashion', 'Books'];
 const tabs = [
   { id: 'rent', label: 'RENT', icon: Repeat2, title: 'Good things, on your terms.', subtitle: 'Find something lovely to borrow for a little while.' },
@@ -21,59 +19,66 @@ const tabs = [
 ];
 
 function App() {
-  const [token, setToken] = useState(readStoredToken);
-  const [user, setUser] = useState(null);
-  const [sessionLoading, setSessionLoading] = useState(Boolean(token));
+  const [session, setSession] = useState(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
   const [sessionError, setSessionError] = useState('');
+  const token = session?.access_token || null;
+  const user = session?.user || null;
   const location = useLocation();
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!token) {
-      setUser(null);
-      setSessionLoading(false);
-      return;
-    }
     let active = true;
-    setSessionLoading(true);
-    api.me(token).then((result) => {
+    const unsubscribe = api.onAuthStateChange((nextSession, event) => {
       if (active) {
-        setUser(result?.user || result);
-        setSessionError('');
+        if (event === 'INITIAL_SESSION') return;
+        if (event === 'SIGNED_OUT') {
+          setSession(null);
+          setSessionError('');
+          setSessionLoading(false);
+          return;
+        }
+        if (nextSession) {
+          setSession(nextSession);
+          setSessionError('');
+          setSessionLoading(false);
+        }
       }
+    });
+    api.getSession().then((storedSession) => {
+      if (active) setSession(storedSession);
     }).catch((error) => {
       if (active) {
-        setToken(null);
-        localStorage.removeItem(TOKEN_KEY);
-        sessionStorage.removeItem(TOKEN_KEY);
-        setUser(null);
+        setSession(null);
         setSessionError(error.message);
       }
     }).finally(() => {
       if (active) setSessionLoading(false);
     });
-    return () => { active = false; };
-  }, [token]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
-  const authenticate = (result, remember = false) => {
-    const accessToken = result?.accessToken || result?.token;
-    if (!accessToken) throw new Error('The service did not return a valid sign-in session.');
-    localStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(TOKEN_KEY);
-    (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, accessToken);
-    setUser(result.user || null);
+  const authenticate = (result) => {
+    if (!result?.session) throw new Error('Please confirm your email address, then sign in.');
+    setSession(result.session);
     setSessionError('');
-    setToken(accessToken);
     navigate('/app/rent');
   };
 
-  const signOut = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(TOKEN_KEY);
-    setToken(null);
-    setUser(null);
-    navigate('/login');
+  const signOut = async () => {
+    try {
+      await api.logout();
+      setSession(null);
+      navigate('/login');
+    } catch (error) {
+      setSessionError(error.message);
+    }
   };
+
+  if (sessionLoading) return <LoadingScreen label="Checking your session…" />;
 
   return (
     <Routes>
@@ -81,14 +86,14 @@ function App() {
       <Route path="/signup" element={token ? <Navigate to="/app/rent" replace /> : <AuthPage mode="signup" onAuthenticate={authenticate} />} />
       <Route path="/app" element={token ? <Navigate to="/app/rent" replace /> : <Navigate to="/login" state={{ from: location }} replace />} />
       <Route path="/app/:section" element={
-        !token ? <Navigate to="/login" state={{ from: location }} replace /> :
-          sessionLoading ? <LoadingScreen label="Opening your BorrowBox…" /> :
-            <AppShell token={token} user={user} onSignOut={signOut} />
+        sessionLoading ? <LoadingScreen label="Opening your BorrowBox…" /> :
+          !token ? <Navigate to="/login" state={{ from: location }} replace /> :
+            <AppShell token={token} user={user} onSignOut={signOut} authError={sessionError} />
       } />
       <Route path="/items/:id" element={
-        !token ? <Navigate to="/login" replace /> :
-          sessionLoading ? <LoadingScreen label="Loading item…" /> :
-            <AppShell token={token} user={user} onSignOut={signOut} detail />
+        sessionLoading ? <LoadingScreen label="Loading item…" /> :
+          !token ? <Navigate to="/login" replace /> :
+            <AppShell token={token} user={user} onSignOut={signOut} authError={sessionError} detail />
       } />
       <Route path="*" element={<Navigate to={token ? '/app/rent' : '/login'} replace />} />
     </Routes>
@@ -99,9 +104,10 @@ function AuthPage({ mode, onAuthenticate, notice = '' }) {
   const isSignup = mode === 'signup';
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState(false);
   const [error, setError] = useState(notice);
   const [success, setSuccess] = useState('');
-  const [form, setForm] = useState({ name: '', email: '', password: '', remember: true });
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
 
   const update = (event) => {
     const { name, value, checked, type } = event.target;
@@ -115,22 +121,34 @@ function AuthPage({ mode, onAuthenticate, notice = '' }) {
     if (loading) return;
     if (isSignup && form.name.trim().length < 2) return setError('Please enter your full name.');
     if (isSignup && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return setError('Enter a valid email address.');
-    if (!isSignup && !form.email.trim()) return setError('Enter your email address or username.');
+    if (!isSignup && !form.email.trim()) return setError('Enter your email address.');
     if (form.password.length < 8) return setError('Your password must be at least 8 characters.');
     setLoading(true);
     setError('');
     try {
       if (isSignup) {
         const result = await api.register({ name: form.name.trim(), email: form.email.trim(), password: form.password });
-        if (result?.accessToken || result?.token) onAuthenticate(result);
+        if (result.session) onAuthenticate(result);
         else setSuccess(result?.message || 'Your account has been created. Sign in to continue.');
       } else {
-        onAuthenticate(await api.login({ identifier: form.email.trim(), password: form.password, remember: form.remember }), form.remember);
+        onAuthenticate(await api.login({ email: form.email.trim(), password: form.password }));
       }
     } catch (requestError) {
       setError(requestError.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const googleLogin = async () => {
+    if (oauthLoading) return;
+    setOauthLoading(true);
+    setError('');
+    try {
+      await api.googleLogin();
+    } catch (requestError) {
+      setError(requestError.message);
+      setOauthLoading(false);
     }
   };
 
@@ -162,14 +180,14 @@ function AuthPage({ mode, onAuthenticate, notice = '' }) {
           </div>
           <form className="auth-form" onSubmit={submit} noValidate>
             {isSignup && <label className="field-label">Full name<div className="input-wrap"><UserRound size={17} /><input name="name" value={form.name} onChange={update} placeholder="Your name" autoComplete="name" required /></div></label>}
-            <label className="field-label">{isSignup ? 'Email address' : 'Email or username'}<div className="input-wrap"><Mail size={17} /><input name="email" type={isSignup ? 'email' : 'text'} value={form.email} onChange={update} placeholder={isSignup ? 'you@example.com' : 'you@example.com or username'} autoComplete={isSignup ? 'email' : 'username'} required /></div></label>
+            <label className="field-label">Email address<div className="input-wrap"><Mail size={17} /><input name="email" type="email" value={form.email} onChange={update} placeholder="you@example.com" autoComplete="email" required /></div></label>
             <label className="field-label">Password<div className="input-wrap"><KeyRound size={17} /><input name="password" type={showPassword ? 'text' : 'password'} value={form.password} onChange={update} placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'} autoComplete={isSignup ? 'new-password' : 'current-password'} required /><button className="icon-button password-toggle" type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></label>
-            {!isSignup && <div className="form-options"><label className="check-label"><input type="checkbox" name="remember" checked={form.remember} onChange={update} /><span className="custom-check"><Check size={12} /></span> Remember me</label><button type="button" className="text-button" onClick={() => setError('Password reset will be available when BorrowBox authentication is connected.')}>Forgot password?</button></div>}
+            {!isSignup && <div className="form-options"><span className="check-label">Sessions are securely remembered on this device.</span><button type="button" className="text-button" onClick={() => setError('Password reset is not set up for this app yet.')}>Forgot password?</button></div>}
             {error && <div className="form-alert" role="alert"><CircleHelp size={16} />{error}</div>}
             {success && <div className="form-success" role="status"><CheckCircle2 size={16} />{success}<Link to="/login">Sign in <ArrowRight size={13} /></Link></div>}
             <button className="button-primary auth-submit" type="submit" disabled={loading}>{loading ? <><LoaderCircle className="spin" size={17} /> {isSignup ? 'Creating account…' : 'Signing in…'}</> : <>{isSignup ? 'Create account' : 'Sign in'} <ArrowRight size={16} /></>}</button>
             <div className="auth-divider"><span />or continue with<span /></div>
-            <button className="button-google" type="button" onClick={() => setError('Google sign-in is ready to connect once authentication is configured.')}><span className="google-g">G</span> Continue with Google</button>
+            <button className="button-google" type="button" disabled={oauthLoading} onClick={googleLogin}><span className="google-g">G</span>{oauthLoading ? 'Opening Google…' : 'Continue with Google'}</button>
           </form>
           <p className="auth-legal">By continuing, you agree to our <button type="button" className="text-button" onClick={() => setError('Terms of service will be available soon.')}>Terms</button> and <button type="button" className="text-button" onClick={() => setError('Privacy information will be available soon.')}>Privacy Policy</button>.</p>
         </div>
@@ -179,7 +197,7 @@ function AuthPage({ mode, onAuthenticate, notice = '' }) {
   );
 }
 
-function AppShell({ token, user, onSignOut, detail = false }) {
+function AppShell({ token, user, onSignOut, authError = '', detail = false }) {
   const { section = 'rent' } = useParams();
   const [search, setSearch] = useState('');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -234,6 +252,7 @@ function AppShell({ token, user, onSignOut, detail = false }) {
         {tabs.map((tab) => <Link key={tab.id} to={`/app/${tab.id}`} className={`mobile-nav-link ${!detail && section === tab.id ? 'active' : ''}`}><tab.icon size={17} /><span>{tab.label}</span></Link>)}
       </nav>
       <main className="main-content">
+        {authError && <div className="form-alert" role="alert"><CircleHelp size={16} />{authError}</div>}
         {detail ? <ItemDetail token={token} /> : (
           <>
             <div className="page-heading">
@@ -392,7 +411,7 @@ function ItemDetail({ token }) {
       <div className="detail-image">{item.imageUrl ? <img src={item.imageUrl} alt={item.name} /> : <div className="image-placeholder"><Package size={48} strokeWidth={1} /><span>PHOTO COMING SOON</span></div>}</div>
       <div className="detail-copy"><span className="eyebrow"><span /> {item.category || 'COMMUNITY FIND'}</span><h1>{item.name}</h1><p className="detail-condition">{item.condition || 'CONDITION NOT LISTED'} <span>·</span> {item.availability || 'Availability not specified'}</p><p className="detail-description">{item.description || 'The owner has not added a description yet.'}</p>
         <div className="detail-price">{item.mode === 'borrow' ? 'FREE TO BORROW' : item.price != null ? `${item.currency ? `${item.currency} ` : ''}${item.price}${item.mode === 'rent' && item.priceUnit ? ` / ${item.priceUnit}` : ''}` : 'Ask for details'}</div>
-        {item.owner && <div className="owner-card"><div className="owner-avatar">{item.owner.avatarUrl ? <img src={item.owner.avatarUrl} alt="" /> : <UserRound size={18} />}</div><div><strong>{item.owner.name || 'Community member'}</strong><span><MapPin size={13} />{item.owner.location || 'Location not shared'}</span></div><ShieldCheck size={18} className="owner-shield" /></div>}
+        {item.owner && <div className="owner-card"><div className="owner-avatar">{item.owner.avatarUrl ? <img src={item.owner.avatarUrl} alt="" /> : <UserRound size={18} />}</div><div><strong>{item.owner.name || 'Community member'}</strong><span><MapPin size={13} />{item.owner.location || 'Location not shared'}</span></div>{item.owner.verified && <ShieldCheck size={18} className="owner-shield" />}</div>}
         {['rent', 'borrow'].includes(item.mode) && <div className="request-dates"><label className="field-label">{item.mode === 'rent' ? 'Rental starts' : 'Borrow from'}<input type="date" min={new Date().toISOString().slice(0, 10)} value={startDate} onChange={(event) => setStartDate(event.target.value)} /></label><label className="field-label">{item.mode === 'rent' ? 'Rental ends' : 'Return by'}<input type="date" min={startDate || new Date().toISOString().slice(0, 10)} value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label></div>}
         <label className="field-label request-label">Add a note to your request<textarea value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Say hello and share a little about what you need…" rows="3" /></label>
         {feedback && <p className={`inline-feedback ${feedback.includes('sent') ? 'success' : ''}`} role="status">{feedback}</p>}
@@ -466,7 +485,9 @@ function MyPage({ token, user }) {
       const formData = new FormData(event.currentTarget);
       const result = await api.updateProfile(token, Object.fromEntries(formData.entries()));
       setProfile((current) => ({ ...current, ...(result?.user || result || Object.fromEntries(formData.entries())) }));
-      setProfileFeedback('Your profile has been updated.');
+      setProfileFeedback(result.emailChangePending
+        ? 'Profile saved. Check your new email address to confirm the change.'
+        : 'Your profile has been updated.');
       setEdit(false);
     } catch (requestError) { setProfileFeedback(requestError.message); }
     finally { setProfileSaving(false); }
