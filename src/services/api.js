@@ -1,4 +1,7 @@
 import { getSupabase, isSupabaseConfigured } from './supabase.js';
+import { demoApi } from './demoApi.js';
+
+const USE_DEMO_DATA = import.meta.env.VITE_USE_DEMO_DATA === 'true';
 
 const listingColumns = '*, owner:profiles!listings_owner_id_fkey(id, full_name, username, location, avatar_url, verified), listing_options(*)';
 
@@ -141,7 +144,7 @@ const mapRequest = (row) => ({
   currency: null,
 });
 
-export const api = {
+const realApi = {
   getSession: async () => {
     if (!isSupabaseConfigured) return null;
     const client = getSupabase();
@@ -193,6 +196,7 @@ export const api = {
         ? ''
         : 'Account created. Check your email to confirm your address, then sign in.',
     };
+
   },
 
   logout: async () => throwIfError(await getSupabase().auth.signOut()),
@@ -455,3 +459,5 @@ export const api = {
     }));
   },
 };
+
+export const api = USE_DEMO_DATA ? demoApi : realApi;

@@ -148,6 +148,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .product-card:hover .product-image img { transform: scale(1.035); }
 .image-placeholder { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #ad8f7b; background: radial-gradient(ellipse at 53% 38%, #f8eddc, #ead8c1); }
 .image-placeholder span { font-size: 7px; font-weight: 600; letter-spacing: .17em; }
+.safe-image { position: relative; width: 100%; height: 100%; display: block; overflow: hidden; }
+.safe-image > img { width: 100%; height: 100%; object-fit: cover; }
+.safe-image.loading > img { opacity: 0; }
+.image-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--wine); background: #f5eadc; }
+.safe-image.error .image-placeholder { position: absolute; inset: 0; }
 .item-category { position: absolute; left: 10px; bottom: 10px; padding: 5px 7px; color: #6e4c46; background: rgba(255, 251, 242, .85); font-size: 7px; font-weight: 700; letter-spacing: .1em; }
 .save-button { position: absolute; top: 9px; right: 9px; width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, .75); border-radius: 50%; color: #694c49; background: rgba(255, 252, 246, .84); cursor: pointer; transition: color .2s, transform .2s; }
 .save-button:hover, .save-button.saved { color: var(--wine); transform: scale(1.06); }
@@ -214,9 +219,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .history-filters { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 17px; border-bottom: 1px solid #e8d9c9; }
 .history-filters button { padding: 7px 12px; border: 1px solid #e7d7c9; border-radius: 20px; color: #826d64; background: transparent; font-size: 9px; cursor: pointer; }
 .history-filters button:hover, .history-filters button.selected { color: #fff7ed; border-color: var(--wine); background: var(--wine); }
+.demo-label { margin: 14px 0 22px; color: #8a6d62; font-size: 9px; font-weight: 600; letter-spacing: .08em; }
+.history-section { margin-top: 25px; }
+.history-section h3 { margin: 0 0 8px; color: var(--wine); font: 500 19px var(--serif); }
 .transaction-list { display: flex; flex-direction: column; }
 .transaction-row { min-height: 72px; display: flex; align-items: center; gap: 15px; border-bottom: 1px solid #eddfd0; }
 .transaction-icon { width: 39px; height: 39px; display: grid; place-items: center; border: 1px solid #e6d5c4; border-radius: 50%; color: var(--wine); background: #f6ead9; }
+.transaction-thumb { width: 48px; height: 48px; flex: 0 0 auto; display: grid; place-items: center; overflow: hidden; border-radius: 4px; color: var(--wine); background: #f6ead9; }
+.transaction-main small { color: #8b756d; font-size: 8px; }
 .transaction-main { display: flex; flex: 1; flex-direction: column; gap: 5px; }
 .transaction-main strong { font: 500 15px var(--serif); }
 .transaction-main span { color: #987f74; font-size: 8px; letter-spacing: .1em; }
@@ -230,6 +240,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .profile-section { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); align-items: start; gap: 24px; }
 .profile-card { overflow: hidden; border: 1px solid #e6d8c8; border-radius: 5px; background: rgba(255, 253, 248, .82); }
 .profile-cover { min-height: 112px; display: flex; justify-content: space-between; align-items: flex-start; padding: 18px; color: #f2dfc9; background: radial-gradient(ellipse at 75% 20%, rgba(231, 186, 151, .2), transparent 46%), linear-gradient(135deg, #80011f, #5b0018); font-size: 8px; font-weight: 600; letter-spacing: .15em; }
+.profile-cover-actions { display: flex; align-items: center; gap: 8px; }
+.demo-user-select { display: flex; align-items: center; gap: 6px; color: #f2dfc9; font-size: 7px; }
+.demo-user-select select { max-width: 116px; padding: 5px; border: 1px solid rgba(255,255,255,.35); border-radius: 3px; color: #fff3e5; background: #6b001d; font-size: 8px; }
 .profile-edit-button { display: flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid rgba(255,255,255,.35); border-radius: 3px; color: #fff3e5; background: transparent; font-size: 8px; letter-spacing: .08em; cursor: pointer; }
 .profile-edit-button:hover { background: rgba(255,255,255,.1); }
 .profile-body { position: relative; padding: 0 20px 19px; }

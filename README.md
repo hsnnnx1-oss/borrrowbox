@@ -13,6 +13,8 @@ npm run dev
 
 Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. The key must be the project's publishable/anon key; never put a `service_role` or secret key in this frontend. Restart Vite after changing environment values.
 
+Set `VITE_USE_DEMO_DATA=true` for a presentation/development dataset. Demo mode uses only `src/data/demoData.js`, bypasses Supabase authentication and never writes to Supabase. Set it to `false` or omit it to use actual Supabase data. Never mix demo and production records.
+
 ## Supabase setup
 
 1. In the Supabase SQL Editor for your project, run the complete [`supabase/schema.sql`](./supabase/schema.sql) script.

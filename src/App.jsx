@@ -7,8 +7,10 @@ import {
 } from 'lucide-react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from './services/api.js';
+import { demoProfiles } from './data/demoData.js';
 
-const categories = ['All categories', 'Home & living', 'Electronics', 'Tools & DIY', 'Outdoor', 'Fashion', 'Books'];
+const categories = ['All categories', 'Home & living', 'Electronics', 'Tools & DIY', 'Outdoor', 'Fashion', 'Books', 'Furniture', 'Sports'];
+const isDemoMode = import.meta.env.VITE_USE_DEMO_DATA === 'true';
 const tabs = [
   { id: 'rent', label: 'RENT', icon: Repeat2, title: 'Good things, on your terms.', subtitle: 'Find something lovely to borrow for a little while.' },
   { id: 'borrow', label: 'BORROW', icon: HandHeart, title: 'Sharing feels good.', subtitle: 'Borrow what you need, right from your community.' },
@@ -328,6 +330,16 @@ function Marketplace({ token, mode, search }) {
   );
 }
 
+function SafeImage({ src, alt, className = '' }) {
+  const [status, setStatus] = useState(src ? 'loading' : 'error');
+  useEffect(() => setStatus(src ? 'loading' : 'error'), [src]);
+  return <span className={`safe-image ${className} ${status}`}>
+    {status !== 'error' && <img src={src} alt={alt} loading="lazy" onLoad={() => setStatus('loaded')} onError={() => setStatus('error')} />}
+    {status === 'loading' && <span className="image-loading" aria-label="Loading image"><LoaderCircle className="spin" size={18} /></span>}
+    {status === 'error' && <span className="image-placeholder" role="img" aria-label={`${alt} image unavailable`}><Package size={28} strokeWidth={1} /><span>PHOTO UNAVAILABLE</span></span>}
+  </span>;
+}
+
 function ProductCard({ item, mode, token }) {
   const [saved, setSaved] = useState(Boolean(item.saved));
   const [saving, setSaving] = useState(false);
@@ -348,7 +360,7 @@ function ProductCard({ item, mode, token }) {
   return (
     <article className="product-card">
       <Link to={`/items/${encodeURIComponent(item.id)}`} className="product-image">
-        {item.imageUrl ? <img src={item.imageUrl} alt={item.name || 'Listed item'} loading="lazy" /> : <div className="image-placeholder"><Package size={34} strokeWidth={1} /><span>PHOTO COMING SOON</span></div>}
+        <SafeImage src={item.imageUrl} alt={item.name || 'Listed item'} />
         <span className="item-category">{item.category || 'COMMUNITY FIND'}</span>
       </Link>
       <button type="button" className={`save-button ${saved ? 'saved' : ''}`} aria-label={saved ? 'Remove from saved items' : 'Save item'} aria-pressed={saved} disabled={saving} onClick={toggleSaved}><Heart size={17} fill={saved ? 'currentColor' : 'none'} /></button>
@@ -408,7 +420,7 @@ function ItemDetail({ token }) {
   return <div className="detail-page">
     <button type="button" className="back-link" onClick={() => navigate(-1)}><ArrowLeft size={16} /> Back to browsing</button>
     <div className="detail-grid">
-      <div className="detail-image">{item.imageUrl ? <img src={item.imageUrl} alt={item.name} /> : <div className="image-placeholder"><Package size={48} strokeWidth={1} /><span>PHOTO COMING SOON</span></div>}</div>
+      <div className="detail-image"><SafeImage src={item.imageUrl} alt={item.name} /></div>
       <div className="detail-copy"><span className="eyebrow"><span /> {item.category || 'COMMUNITY FIND'}</span><h1>{item.name}</h1><p className="detail-condition">{item.condition || 'CONDITION NOT LISTED'} <span>·</span> {item.availability || 'Availability not specified'}</p><p className="detail-description">{item.description || 'The owner has not added a description yet.'}</p>
         <div className="detail-price">{item.mode === 'borrow' ? 'FREE TO BORROW' : item.price != null ? `${item.currency ? `${item.currency} ` : ''}${item.price}${item.mode === 'rent' && item.priceUnit ? ` / ${item.priceUnit}` : ''}` : 'Ask for details'}</div>
         {item.owner && <div className="owner-card"><div className="owner-avatar">{item.owner.avatarUrl ? <img src={item.owner.avatarUrl} alt="" /> : <UserRound size={18} />}</div><div><strong>{item.owner.name || 'Community member'}</strong><span><MapPin size={13} />{item.owner.location || 'Location not shared'}</span></div>{item.owner.verified && <ShieldCheck size={18} className="owner-shield" />}</div>}
@@ -422,32 +434,39 @@ function ItemDetail({ token }) {
 }
 
 function MyBox({ token }) {
-  const [filter, setFilter] = useState('all');
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await api.transactions(token, { type: filter === 'all' ? '' : filter });
+      const result = await api.transactions(token);
       setTransactions(Array.isArray(result) ? result : result?.transactions || []);
       setError('');
     } catch (requestError) { setError(requestError.message); setTransactions([]); }
     finally { setLoading(false); }
-  }, [token, filter]);
+  }, [token]);
   useEffect(() => { load(); }, [load]);
-  const filters = ['all', 'buy', 'rent', 'borrow', 'thrift'];
+  const sections = [
+    ['buy', 'Items bought'],
+    ['rent', 'Items rented'],
+    ['borrow', 'Items borrowed'],
+    ['thrift', 'Items thrifted'],
+  ];
   return <section className="box-section">
     <div className="section-intro-row"><div><span className="eyebrow"><span /> YOUR HISTORY</span><h2>Every good thing, in one place.</h2></div><div className="box-count"><Layers3 size={16} /> {transactions.length} exchanges</div></div>
-    <div className="history-filters" role="group" aria-label="Filter transaction history">{filters.map((value) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)} className={filter === value ? 'selected' : ''}>{({ all: 'Everything', buy: 'Bought', rent: 'Rented', borrow: 'Borrowed', thrift: 'Thrifted' })[value]}</button>)}</div>
-    {loading ? <LoadingScreen label="Gathering your history…" compact /> : error ? <ErrorState message={error} onRetry={load} /> : transactions.length ? <div className="transaction-list">{transactions.map((transaction) => <TransactionRow key={transaction.id} transaction={transaction} />)}</div> :
+    {isDemoMode && <p className="demo-label">SAMPLE HISTORY · Demo transactions only; no payments or actual exchanges.</p>}
+    {loading ? <LoadingScreen label="Gathering your history…" compact /> : error ? <ErrorState message={error} onRetry={load} /> : transactions.length ? sections.map(([type, title]) => {
+      const entries = transactions.filter((transaction) => transaction.type === type);
+      return entries.length ? <div className="history-section" key={type}><h3>{title}</h3><div className="transaction-list">{entries.map((transaction) => <TransactionRow key={transaction.id} transaction={transaction} />)}</div></div> : null;
+    }) :
       <EmptyState icon={Clock3} title="Your story starts here." message="Your buys, rentals, borrows and thrifted treasures will find a home here when your first exchange is underway." />}
   </section>;
 }
 
 function TransactionRow({ transaction }) {
   const type = transaction.type || 'exchange';
-  return <article className="transaction-row"><div className="transaction-icon"><Package size={19} /></div><div className="transaction-main"><strong>{transaction.item?.name || transaction.itemName || 'Item'}</strong><span>{type.toUpperCase()} {transaction.date ? `· ${new Date(transaction.date).toLocaleDateString()}` : ''}</span></div><span className={`status-pill ${String(transaction.status || '').toLowerCase()}`}>{transaction.status || 'Status not provided'}</span><span className="transaction-price">{transaction.amount != null ? `${transaction.currency ? `${transaction.currency} ` : ''}${transaction.amount}` : '—'}</span></article>;
+  return <article className="transaction-row"><div className="transaction-thumb">{transaction.item?.imageUrl ? <SafeImage src={transaction.item.imageUrl} alt={transaction.item?.name || 'Transaction item'} /> : <Package size={19} />}</div><div className="transaction-main"><strong>{transaction.item?.name || transaction.itemName || 'Item'}</strong><span>{type.toUpperCase()} {transaction.date ? `· ${new Date(transaction.date).toLocaleDateString()}` : ''}{transaction.duration ? ` · ${transaction.duration}` : ''}</span><small>{transaction.owner ? `Owner: ${transaction.owner}` : ''}</small></div><span className={`status-pill ${String(transaction.status || '').toLowerCase()}`}>{transaction.status || 'Status not provided'}</span><span className="transaction-price">{transaction.amount != null ? `${transaction.currency ? `${transaction.currency} ` : ''}${transaction.amount}` : '—'}</span></article>;
 }
 
 function MyPage({ token, user }) {
@@ -462,6 +481,7 @@ function MyPage({ token, user }) {
   const [editingUpload, setEditingUpload] = useState(null);
   const [listingSaving, setListingSaving] = useState(false);
   const [uploadSaving, setUploadSaving] = useState(false);
+  const [selectedDemoUser, setSelectedDemoUser] = useState(demoProfiles[0].id);
   useEffect(() => {
     const openListingForm = () => setListingForm(true);
     window.addEventListener('borrowbox-open-listing', openListingForm);
@@ -478,6 +498,12 @@ function MyPage({ token, user }) {
     finally { setLoading(false); }
   }, [token]);
   useEffect(() => { load(); }, [load]);
+  const chooseDemoUser = (id) => {
+    api.selectDemoUser(id);
+    setSelectedDemoUser(id);
+    setEdit(false);
+    load();
+  };
   const saveProfile = async (event) => {
     event.preventDefault();
     setProfileSaving(true);
@@ -533,19 +559,19 @@ function MyPage({ token, user }) {
   if (error) return <ErrorState message={error} onRetry={load} />;
   const details = [
     ['Email', profile?.email], ['Contact', profile?.phone], ['Location', profile?.location],
-    ['About', profile?.bio],
+    ['About', profile?.bio], ['Member since', profile?.memberSince ? new Date(profile.memberSince).toLocaleDateString(undefined, { year: 'numeric', month: 'long' }) : ''],
   ];
   return <section className="profile-section">
     {profileFeedback && <div className="inline-feedback profile-feedback" role="status">{profileFeedback}<button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setProfileFeedback('')}><X size={15} /></button></div>}
     <div className="profile-card">
-      <div className="profile-cover"><span>YOUR COMMUNITY, YOUR WAY <span className="foot-flower">✳</span></span><button className="profile-edit-button" type="button" onClick={() => setEdit((value) => !value)}>{edit ? <X size={15} /> : <span>EDIT PROFILE <ArrowRight size={14} /></span>}</button></div>
+      <div className="profile-cover"><span>{isDemoMode ? 'DEMO PROFILE · SAMPLE DATA' : 'YOUR COMMUNITY, YOUR WAY'} <span className="foot-flower">✳</span></span><div className="profile-cover-actions">{isDemoMode && <label className="demo-user-select">Demo user<select value={selectedDemoUser} onChange={(event) => chooseDemoUser(event.target.value)}>{demoProfiles.map((entry) => <option value={entry.id} key={entry.id}>{entry.name}</option>)}</select></label>}<button className="profile-edit-button" type="button" onClick={() => setEdit((value) => !value)}>{edit ? <X size={15} /> : <span>EDIT PROFILE <ArrowRight size={14} /></span>}</button></div></div>
       <div className="profile-body"><div className="profile-avatar">{profile?.avatarUrl ? <img src={profile.avatarUrl} alt="" /> : <UserRound size={29} />}{profile?.verified && <span className="verified-badge" title="Verified"><CheckCircle2 size={18} /></span>}</div>
         <div className="profile-identity"><h2>{profile?.name || 'Name not added'}</h2><span>{profile?.username ? `@${profile.username}` : 'Username not added yet'}</span></div>
-        <div className="profile-stats"><div><strong>{profile?.trustScore ?? '—'}</strong><span>TRUST SCORE</span></div><div><strong>{profile?.rating ?? '—'}</strong><span>RATING</span></div><div><strong>{profile?.completedTransactions ?? '—'}</strong><span>EXCHANGES</span></div><div><strong>{uploads.length}</strong><span>LISTINGS</span></div></div>
+        <div className="profile-stats"><div><strong>{profile?.trustScore ?? '—'}</strong><span>{isDemoMode ? 'DEMO TRUST SCORE' : 'TRUST SCORE'}</span></div><div><strong>{profile?.rating ?? '—'}</strong><span>{isDemoMode ? 'DEMO RATING' : 'RATING'}</span></div><div><strong>{profile?.completedTransactions ?? '—'}</strong><span>EXCHANGES</span></div><div><strong>{uploads.length}</strong><span>LISTINGS</span></div></div>
         {edit ? <form className="profile-edit-form" onSubmit={saveProfile}><label className="field-label">Full name<input name="name" defaultValue={profile?.name || ''} required /></label><label className="field-label">Username<input name="username" defaultValue={profile?.username || ''} /></label><label className="field-label">Email<input name="email" type="email" defaultValue={profile?.email || ''} required /></label><label className="field-label">Contact<input name="phone" defaultValue={profile?.phone || ''} /></label><label className="field-label">Location<input name="location" defaultValue={profile?.location || ''} /></label><label className="field-label">Bio<textarea name="bio" defaultValue={profile?.bio || ''} rows="3" /></label><button className="button-primary" type="submit" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save profile'} <Check size={15} /></button></form> :
-          <div className="profile-details">{details.map(([label, value]) => <div key={label} className="profile-detail"><span>{label}</span><strong>{value || 'Not added yet'}</strong></div>)}<div className="profile-detail"><span>Verification</span><strong className={profile?.verified ? 'verified-text' : ''}>{profile?.verified === true ? <><ShieldCheck size={15} /> Verified member</> : profile?.verified === false ? 'Not verified' : 'Not provided'}</strong></div></div>}
+          <div className="profile-details">{details.map(([label, value]) => <div key={label} className="profile-detail"><span>{label}</span><strong>{value || 'Not added yet'}</strong></div>)}<div className="profile-detail"><span>Verification</span><strong className={profile?.verified ? 'verified-text' : ''}>{profile?.verified === true ? <><ShieldCheck size={15} /> {isDemoMode ? 'Demo verified' : 'Verified member'}</> : profile?.verified === false ? (isDemoMode ? 'Demo not verified' : 'Not verified') : 'Not provided'}</strong></div></div>}
         <div className="profile-reviews">
-          <div className="profile-reviews-title"><span>COMMUNITY REVIEWS</span>{profile?.rating != null && <span><Star size={13} fill="currentColor" /> {profile.rating}{profile.reviewCount != null ? ` · ${profile.reviewCount}` : ''}</span>}</div>
+          <div className="profile-reviews-title"><span>{isDemoMode ? 'SAMPLE COMMUNITY REVIEWS' : 'COMMUNITY REVIEWS'}</span>{profile?.rating != null && <span><Star size={13} fill="currentColor" /> {profile.rating}{profile.reviewCount != null ? ` · ${profile.reviewCount}` : ''}</span>}</div>
           {Array.isArray(profile?.reviews) && profile.reviews.length
             ? profile.reviews.map((review, index) => <article className="profile-review" key={review.id ?? index}><strong>{review.authorName || 'Community member'}</strong><p>{review.comment || 'No written review.'}</p>{review.createdAt && <span>{new Date(review.createdAt).toLocaleDateString()}</span>}</article>)
             : <p className="reviews-empty">No community reviews yet.</p>}
@@ -555,7 +581,7 @@ function MyPage({ token, user }) {
     <section className="uploads-section"><div className="uploads-heading"><div><span className="eyebrow"><span /> YOUR CONTRIBUTION</span><h2>My uploads</h2><p>The good things you’ve put into circulation.</p></div><button type="button" className="button-outline" onClick={() => setListingForm((value) => !value)}>{listingForm ? <X size={15} /> : <Plus size={15} />}{listingForm ? 'Close form' : 'List an item'}</button></div>
       {listingForm && <form className="listing-form" onSubmit={handleListing}><label className="field-label">Item name<input name="name" required placeholder="What are you sharing?" /></label><label className="field-label">Category<select name="category" required>{categories.slice(1).map((value) => <option key={value}>{value}</option>)}</select></label><label className="field-label">Listing type<select name="mode"><option value="rent">Rent</option><option value="borrow">Borrow</option><option value="buy">Buy</option><option value="thrift">Thrift</option></select></label><label className="field-label">Price<input name="price" type="number" min="0" placeholder="0" /></label><label className="field-label">Price period<select name="priceUnit"><option value="">Not applicable</option><option value="day">Per day</option><option value="week">Per week</option><option value="month">Per month</option></select></label><label className="field-label">Availability<input name="availability" placeholder="Add availability details" /></label><label className="field-label listing-description">Photo URL<input type="url" name="imageUrl" placeholder="https://…" /></label><label className="field-label listing-description">Description<textarea name="description" rows="3" placeholder="A few details about your item…" /></label><button type="submit" className="button-primary" disabled={listingSaving}>{listingSaving ? <><LoaderCircle className="spin" size={15} /> Publishing…</> : <>Publish listing <ArrowRight size={15} /></>}</button></form>}
       {!uploads.length ? <EmptyState icon={ImagePlus} title="Your listings will live here." message="When you share an item, you’ll be able to manage its availability and status from this space." action={!listingForm && <button className="text-button" type="button" onClick={() => setListingForm(true)}>Add your first listing <ArrowRight size={14} /></button>} /> :
-        <div className="upload-list">{uploads.map((item) => <div className="upload-entry" key={item.id}>{editingUpload === item.id ? <form className="upload-edit-form" onSubmit={(event) => saveUpload(event, item)}><label className="field-label">Item name<input name="name" defaultValue={item.name || ''} required /></label><label className="field-label">Price<input name="price" type="number" min="0" defaultValue={item.price ?? ''} /></label><label className="field-label">Description<textarea name="description" rows="2" defaultValue={item.description || ''} /></label><div className="upload-edit-actions"><button className="button-primary" type="submit" disabled={uploadSaving}>{uploadSaving ? 'Saving…' : <>Save changes <Check size={14} /></>}</button><button className="text-button" type="button" onClick={() => setEditingUpload(null)}>Cancel</button></div></form> : <article className="upload-row"><div className="upload-thumb">{item.imageUrl ? <img src={item.imageUrl} alt="" /> : <Package size={21} />}</div><div className="upload-info"><strong>{item.name}</strong><span>{item.category || 'Community find'} · {item.status || 'Status not provided'}</span></div><span className={`status-pill ${item.available == null ? '' : item.available ? 'active' : 'paused'}`}>{item.available == null ? 'Availability not set' : item.available ? 'Available' : 'Paused'}</span><button className="toggle-control" type="button" role="switch" aria-checked={Boolean(item.available)} aria-label={`${item.available ? 'Pause' : 'Make available'} ${item.name}`} onClick={() => changeAvailability(item)}><span /></button><button className="icon-button" type="button" aria-label={`Edit ${item.name}`} onClick={() => setEditingUpload(item.id)}><SlidersHorizontal size={15} /></button><button className="icon-button delete-button" type="button" aria-label={`Delete ${item.name}`} onClick={() => removeUpload(item.id)}><X size={16} /></button></article>}</div>)}</div>}
+        <div className="upload-list">{uploads.map((item) => <div className="upload-entry" key={item.id}>{editingUpload === item.id ? <form className="upload-edit-form" onSubmit={(event) => saveUpload(event, item)}><label className="field-label">Item name<input name="name" defaultValue={item.name || ''} required /></label><label className="field-label">Price<input name="price" type="number" min="0" defaultValue={item.price ?? ''} /></label><label className="field-label">Description<textarea name="description" rows="2" defaultValue={item.description || ''} /></label><div className="upload-edit-actions"><button className="button-primary" type="submit" disabled={uploadSaving}>{uploadSaving ? 'Saving…' : <>Save changes <Check size={14} /></>}</button><button className="text-button" type="button" onClick={() => setEditingUpload(null)}>Cancel</button></div></form> : <article className="upload-row"><div className="upload-thumb"><SafeImage src={item.imageUrl} alt={item.name} /></div><div className="upload-info"><strong>{item.name}</strong><span>{item.category || 'Community find'} · {String(item.mode || '').toUpperCase()} · {item.status || 'Status not provided'} · {item.price != null ? `₹${item.price}${item.priceUnit ? `/${item.priceUnit}` : ''}` : 'Ask for details'}</span></div><span className={`status-pill ${item.available == null ? '' : item.available ? 'active' : 'paused'}`}>{item.available == null ? 'Availability not set' : item.available ? 'Available' : 'Paused'}</span><button className="toggle-control" type="button" role="switch" aria-checked={Boolean(item.available)} aria-label={`${item.available ? 'Pause' : 'Make available'} ${item.name}`} onClick={() => changeAvailability(item)}><span /></button><button className="icon-button" type="button" aria-label={`Edit ${item.name}`} onClick={() => setEditingUpload(item.id)}><SlidersHorizontal size={15} /></button><button className="icon-button delete-button" type="button" aria-label={`Delete ${item.name}`} onClick={() => removeUpload(item.id)}><X size={16} /></button></article>}</div>)}</div>}
     </section>
   </section>;
 }
